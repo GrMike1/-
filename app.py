@@ -6,7 +6,6 @@ from collections import Counter
 
 st.set_page_config(page_title="Сравнение файлов", layout="wide")
 st.title("🧮 Сравнение сумм в файлах")
-st.write("Программа находит совпадения и различия, а также показывает статистику и сами файлы с подсветкой.")
 
 def get_sums(text):
     if pd.isna(text): return []
@@ -32,64 +31,74 @@ if files and len(files) >= 2:
             
         c1 = Counter(nums1)
         c2 = Counter(nums2)
-        
+
         if st.button("🔍 Сравнить файлы", type="primary"):
             
-            # --- СТАТИСТИКА ---
-            # Вычисляем метрики
-            total_unique_1 = len(set(nums1))
-            total_unique_2 = len(set(nums2))
-            
-            # Пересечение (совпадающие уникальные числа)
+            # --- 1. СТАТИСТИКА ---
             common_nums = set(nums1) & set(nums2)
-            matched_count = len(common_nums)
+            diff_1 = set(nums1) - set(nums2)
+            diff_2 = set(nums2) - set(nums1)
             
-            # Различия (только в 1 или только во 2)
-            diff_count_1 = len(set(nums1) - set(nums2))
-            diff_count_2 = len(set(nums2) - set(nums1))
-            total_diff = diff_count_1 + diff_count_2
-            
-            st.subheader("📈 Статистика по числам")
+            st.subheader("📈 Статистика")
             col1, col2, col3, col4 = st.columns(4)
-            
-            col1.metric("Всего сумм в 1-м файле", len(nums1), f"Уникальных: {total_unique_1}")
-            col2.metric("Всего сумм во 2-м файле", len(nums2), f"Уникальных: {total_unique_2}")
-            col3.metric("✅ Совпало (уникальных)", matched_count, delta_color="normal")
-            col4.metric("❌ Не совпало (уникальных)", total_diff, delta_color="inverse")
-            
-            st.divider()
-
-            # --- СВОДНАЯ ТАБЛИЦА ---
-            st.subheader("📊 Сводная таблица")
-            all_nums = sorted(list(set(nums1) | set(nums2)))
-            table = []
-            for num in all_nums:
-                cnt1 = c1.get(num, 0)
-                cnt2 = c2.get(num, 0)
-                table.append({
-                    "Сумма": str(num),
-                    "Файл 1 (шт.)": cnt1,
-                    "Файл 2 (шт.)": cnt2,
-                    "Статус": "✅ Совпадает" if (cnt1 > 0 and cnt2 > 0) else "❌ Различие"
-                })
-            
-            df_result = pd.DataFrame(table)
-            
-            def highlight_rows(row):
-                if row['Статус'] == "✅ Совпадает":
-                    return ['background-color: #e6ffed; color: #22863a; font-weight: bold;'] * len(row)
-                return ['background-color: #ffeef0; color: #d73a49; font-weight: bold;'] * len(row)
-            
-            st.dataframe(df_result.style.apply(highlight_rows, axis=1), use_container_width=True)
-            
-            csv = df_result.to_csv(index=False).encode('utf-8-sig')
-            st.download_button("💾 Скачать сводку (CSV)", csv, "result.csv", "text/csv")
+            col1.metric("Всего в 1-м файле", len(nums1), f"Уникальных: {len(set(nums1))}")
+            col2.metric("Всего во 2-м файле", len(nums2), f"Уникальных: {len(set(nums2))}")
+            col3.metric("✅ Совпало (уникальных)", len(common_nums), delta_color="normal")
+            col4.metric("❌ Не совпало (уникальных)", len(diff_1) + len(diff_2), delta_color="inverse")
             
             st.divider()
 
-            # --- ИСХОДНЫЕ ФАЙЛЫ ---
-            st.subheader("📄 Исходные файлы с подсветкой")
-            st.write("Зеленым выделены ячейки с совпавшими суммами. Красным — суммы, которым не нашлось пары.")
+            # --- 2. ПОСТРОЧНЫЙ ВЫВОД (Друг напротив друга) ---
+            st.subheader("📊 Сопоставление чисел")
+            st.write("Слева числа из первого файла, справа — из второго. Зеленые строки — совпадения, красные — различия.")
+            
+            # Готовим списки для вывода (выравниваем)
+            list1, list2, statuses = [], [], []
+            
+            # Сначала те, что совпали
+            for num in sorted(common_nums):
+                # Повторяем столько раз, сколько максимум из двух (чтобы не терять дубликаты)
+                count = max(c1[num], c2[num])
+                for _ in range(count):
+                    list1.append(str(num))
+                    list2.append(str(num))
+                    statuses.append("✅ Совпадает")
+                    
+            # Теперь те, что только в 1-м
+            for num in sorted(diff_1):
+                for _ in range(c1[num]):
+                    list1.append(str(num))
+                    list2.append("—")
+                    statuses.append("❌ Только в 1-м")
+                    
+            # Теперь те, что только во 2-м
+            for num in sorted(diff_2):
+                for _ in range(c2[num]):
+                    list1.append("—")
+                    list2.append(str(num))
+                    statuses.append("❌ Только во 2-м")
+            
+            df_match = pd.DataFrame({
+                "Файл 1": list1,
+                "Файл 2": list2,
+                "Статус": statuses
+            })
+            
+            # Покраска для сводной таблицы
+            def highlight_matches(row):
+                if row['Статус'].startswith("✅"):
+                    return ['background-color: #e6ffed; color: #22863a; font-weight: bold;'] * 3
+                return ['background-color: #ffeef0; color: #d73a49; font-weight: bold;'] * 3
+                
+            st.dataframe(df_match.style.apply(highlight_matches, axis=1), use_container_width=True, height=400)
+            
+            csv = df_match.to_csv(index=False).encode('utf-8-sig')
+            st.download_button("💾 Скачать результат (CSV)", csv, "result.csv", "text/csv")
+            
+            st.divider()
+
+            # --- 3. ИСХОДНЫЕ ФАЙЛЫ С ПОДСВЕТКОЙ ---
+            st.subheader("📄 Исходные файлы")
             
             def highlight_source(df, other_counter):
                 def color_cell(val):
